@@ -9,8 +9,10 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.hardware.display.DisplayManager
 import android.os.BatteryManager
 import android.os.Bundle
+import android.view.Display
 import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.ComponentActivity
@@ -25,6 +27,25 @@ import com.ssxxaazz.nightclock.ui.theme.NightClockTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+internal data class BatteryReadout(
+    val disconnected: Boolean,
+    val percent: Int?
+)
+
+internal fun readBatteryReadout(intent: Intent?): BatteryReadout {
+    val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+    val scale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+    val percent = if (level >= 0 && scale > 0) {
+        (level * 100 / scale).coerceIn(0, 100)
+    } else {
+        null
+    }
+    return BatteryReadout(
+        disconnected = intent != null && intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) == 0,
+        percent = percent
+    )
+}
+
 class FullscreenActivity : ComponentActivity() {
 
     var lowBrightness = false
@@ -37,25 +58,34 @@ class FullscreenActivity : ComponentActivity() {
     private val sensorManager: SensorManager by lazy {
         getSystemService(Context.SENSOR_SERVICE) as SensorManager
     }
+    private val displayManager: DisplayManager by lazy {
+        getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+    }
     private var lightSensorListener: SensorEventListener? = null
 
-    private var onBattery = false
+    private val onBattery = mutableStateOf(false)
+    private val batteryPercent = mutableStateOf<Int?>(null)
     private val batterySleep = mutableStateOf(false)
     private val batteryReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            val newOnBattery = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) == 0
-            if (onBattery != newOnBattery) {
-                onBattery = newOnBattery
+            val batteryReadout = readBatteryReadout(intent)
+            batteryPercent.value = batteryReadout.percent
+            val newOnBattery = batteryReadout.disconnected
+            if (onBattery.value != newOnBattery) {
+                onBattery.value = newOnBattery
                 updatePowerPolicy()
             }
         }
     }
 
     private fun updatePowerPolicy() {
-        batterySleep.value = lowBrightness && onBattery
+        batterySleep.value = lowBrightness && onBattery.value
         val attributes = window.attributes
         attributes.preferredRefreshRate = if (batterySleep.value) {
-            windowManager.defaultDisplay.supportedModes.minOfOrNull { it.refreshRate } ?: 0f
+            displayManager.getDisplay(Display.DEFAULT_DISPLAY)
+                ?.supportedModes
+                ?.minOfOrNull { it.refreshRate }
+                ?: 0f
         } else 0f
         window.attributes = attributes
         if (lowBrightness) {
@@ -78,8 +108,10 @@ class FullscreenActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         setupWindowFlags()
-        val batteryStatus = registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-        onBattery = batteryStatus?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) == 0
+        val batteryIntent = registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val batteryReadout = readBatteryReadout(batteryIntent)
+        batteryPercent.value = batteryReadout.percent
+        onBattery.value = batteryReadout.disconnected
         applyCustomBrightness()
         updatePowerPolicy()
     }
@@ -275,6 +307,8 @@ class FullscreenActivity : ComponentActivity() {
                 FullscreenClock(
                     systemUiVisible = systemUiVisibleForClock,
                     batterySleep = batterySleep.value,
+                    batteryDisconnected = onBattery.value,
+                    batteryPercent = batteryPercent.value,
                     onSettingsClick = {
                         isCoveredByOtherActivity = true
                         val myIntent = Intent(this, SettingsActivity::class.java)

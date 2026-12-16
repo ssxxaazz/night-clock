@@ -9,14 +9,17 @@ import android.graphics.Shader
 import android.graphics.Color as AndroidColor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -37,6 +40,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color as ComposeColor
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.graphicsLayer
@@ -47,6 +53,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -69,6 +76,8 @@ fun FullscreenClock(
     systemUiVisible: MutableState<Boolean>,
     onSettingsClick: () -> Unit,
     batterySleep: Boolean = false,
+    batteryDisconnected: Boolean = false,
+    batteryPercent: Int? = null,
     onSystemUiShow: () -> Unit = {},
     onSystemUiAutoHide: () -> Unit = {},
     onLongPress: () -> Unit = {},
@@ -274,12 +283,22 @@ fun FullscreenClock(
                     .padding(bottom = 10.dp)
             )
 
-            // Settings button - TOP RIGHT
+            if (batteryDisconnected) {
+                BatteryIndicator(
+                    color = textColor,
+                    batteryPercent = batteryPercent,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 32.dp, end = 20.dp)
+                )
+            }
+
+            // Settings button - TOP LEFT
             if (systemUiVisible.value) {
                 IconButton(
                     onClick = onSettingsClick,
                     modifier = Modifier
-                        .align(Alignment.TopEnd)
+                        .align(Alignment.TopStart)
                         .padding(20.dp)
                 ) {
                     Icon(
@@ -289,6 +308,65 @@ fun FullscreenClock(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun BatteryIndicator(
+    color: ComposeColor,
+    batteryPercent: Int?,
+    modifier: Modifier = Modifier
+) {
+    val chargeText = batteryPercent?.toString() ?: "--"
+    Box(
+        modifier = modifier
+            .size(width = 42.dp, height = 24.dp)
+            .semantics {
+                contentDescription = if (batteryPercent != null) {
+                    "Not connected to external power, battery at $batteryPercent percent"
+                } else {
+                    "Not connected to external power, battery charge unknown"
+                }
+            }
+            .semantics { testTag = "battery_indicator" },
+        contentAlignment = Alignment.CenterStart
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val terminalWidth = size.width * 0.09f
+            val bodyWidth = size.width - terminalWidth
+            val bodyHeight = size.height * 0.72f
+            val bodyTop = (size.height - bodyHeight) / 2f
+
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(0f, bodyTop),
+                size = Size(bodyWidth, bodyHeight),
+                cornerRadius = CornerRadius(bodyHeight * 0.16f)
+            )
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(bodyWidth, size.height * 0.36f),
+                size = Size(terminalWidth, size.height * 0.28f),
+                cornerRadius = CornerRadius(terminalWidth * 0.3f)
+            )
+        }
+        Box(
+            modifier = Modifier
+                .width(38.dp)
+                .fillMaxHeight(),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = chargeText,
+                color = Black,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                modifier = Modifier
+                    .offset(y = (-1).dp)
+                    .semantics { testTag = "battery_charge" }
+            )
         }
     }
 }
